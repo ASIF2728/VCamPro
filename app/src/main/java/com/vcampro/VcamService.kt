@@ -45,6 +45,9 @@ class VcamService : Service() {
     @Volatile private var destroyed = false
     private val feed by lazy { FeedEngine(this) }
 
+    /** True once screen capture consent arrived, so the FGS may declare it. */
+    private var projectionReady = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -57,7 +60,14 @@ class VcamService : Service() {
                     it.getParcelableExtra(EXTRA_RESULT_DATA)
                 }
                 val code = it.getIntExtra(EXTRA_RESULT_CODE, 0)
-                if (data != null) feed.setScreenConsent(code, data)
+                if (data != null) {
+                    // Android 14+ refuses getMediaProjection() unless a foreground
+                    // service already declares the mediaProjection type, so the
+                    // type is upgraded before the engine ever touches it.
+                    projectionReady = true
+                    startForegroundCompat()
+                    feed.setScreenConsent(code, data)
+                }
             }
         }
         return START_STICKY
@@ -67,17 +77,26 @@ class VcamService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createChannel()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(1, buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(1, buildNotification())
-        }
+        startForegroundCompat()
         VcamContract.setEnabled(this, true)
         engine = feed
         addPanel()
         feed.start()
         tickStatus()
+    }
+
+    /**
+     * SPECIAL_USE exists only from API 34; passing it on Android 10-13 makes the
+     * platform reject the call and kill the service.
+     */
+    private fun startForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (projectionReady) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            startForeground(1, buildNotification(), type)
+        } else {
+            startForeground(1, buildNotification())
+        }
     }
 
     private fun createChannel() {
