@@ -1,0 +1,11 @@
+# SELinux rules for /dev/video42.
+#
+# Without these the app is denied access regardless of file permissions: an
+# untrusted_app may not open a video_device on stock policy. Magisk applies this
+# at boot, and duplicate rules are harmless on ROMs that already allow it.
+
+# The app writes frames into the loopback device.
+allow untrusted_app video_device chr_file { open read write ioctl map getattr lock };
+
+# CameraService enumerates the node as an external camera.
+allow cameraserver video_device chr_file { open read write ioctl map getattr lock };

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.VCam" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF35D6F0</item>
+        <item name="android:windowBackground">#FF0B0D10</item>
+        <item name="android:statusBarColor">#FF0B0D10</item>
+        <item name="android:navigationBarColor">#FF0B0D10</item>
+    </style>
+</resources>
