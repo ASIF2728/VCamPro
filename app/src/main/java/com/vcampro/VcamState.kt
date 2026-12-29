@@ -45,6 +45,34 @@ object VcamState {
             .apply()
     }
 
+    /** File at [index] in a mode, as a raw stored string, or null. */
+    fun fileAt(c: Context, mode: String, index: Int): String? =
+        VcamContract.prefs(c).getString(VcamContract.fileKey(mode, index), null)
+
+    /** Display name for the playlist, without pulling the URI apart twice. */
+    fun displayName(raw: String?): String {
+        if (raw == null) return "(empty)"
+        val cut = raw.substringAfterLast('/').substringAfterLast(':')
+        return cut.ifBlank { raw }.take(48)
+    }
+
+    /** Removes one entry and closes the gap so indexes stay dense. */
+    @Synchronized
+    fun removeAt(c: Context, mode: String, index: Int) {
+        val p = VcamContract.prefs(c)
+        val n = countFor(c, mode)
+        if (index !in 0 until n) return
+        val e = p.edit()
+        for (i in index until n - 1) {
+            val next = p.getString(VcamContract.fileKey(mode, i + 1), null)
+            if (next != null) e.putString(VcamContract.fileKey(mode, i), next)
+        }
+        e.remove(VcamContract.fileKey(mode, n - 1))
+        val cur = p.getInt(VcamContract.K_INDEX, 0)
+        if (cur >= n - 1) e.putInt(VcamContract.K_INDEX, (n - 2).coerceAtLeast(0))
+        e.apply()
+    }
+
     fun countFor(c: Context, mode: String): Int {
         if (mode == VcamContract.MODE_SCREEN) return 1
         val p = VcamContract.prefs(c)

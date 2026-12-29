@@ -85,15 +85,33 @@ class FeedEngine(private val ctx: Context) {
             }
         }
 
+        // Paused means "stop advancing the picture", not "stop the camera": the
+        // device keeps receiving the last frame so apps do not see a dead feed.
         if (srcW > 0 && srcH > 0) {
-            source?.produce(srcFrame, srcW, srcH)
-            Yuv.pushI420(
-                srcFrame, srcW, srcH, outFrame, frameW, frameH,
-                VcamContract.rotation(ctx), VcamContract.mirror(ctx)
-            )
+            if (!VcamContract.paused(ctx)) source?.produce(srcFrame, srcW, srcH)
+            compose()
             sink?.write(outFrame)
         }
         handler?.postDelayed({ loop() }, 1000L / FPS)
+    }
+
+    /**
+     * Rotate + mirror + zoom + pan + scale mode in one native pass.
+     *
+     * Split out of [loop] so the settings are read once per frame rather than
+     * three times, and so a pause still recomposes (a setting change while paused
+     * must be visible immediately, which is what people expect from a camera).
+     */
+    private fun compose() {
+        Yuv.pushI420(
+            srcFrame, srcW, srcH, outFrame, frameW, frameH,
+            VcamContract.rotation(ctx),
+            VcamContract.mirror(ctx),
+            VcamContract.zoom(ctx),
+            VcamContract.panX(ctx),
+            VcamContract.panY(ctx),
+            VcamContract.scaleCode(ctx)
+        )
     }
 
     private fun ensureSink(): Boolean {

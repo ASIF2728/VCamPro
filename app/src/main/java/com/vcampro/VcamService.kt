@@ -40,10 +40,17 @@ class VcamService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var panel: LinearLayout
+    private lateinit var lp: WindowManager.LayoutParams
     private lateinit var status: TextView
-    private var collapsed = false
+    @Volatile private var collapsed = false
     @Volatile private var destroyed = false
     private val feed by lazy { FeedEngine(this) }
+
+    // Drag origin, kept across the rebuild/pointer events.
+    private var downX = 0f
+    private var downY = 0f
+    private var startX = 0
+    private var startY = 0
 
     /** True once screen capture consent arrived, so the FGS may declare it. */
     private var projectionReady = false
@@ -113,15 +120,18 @@ class VcamService : Service() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    /**
+     * Keeps the label in sync with the engine. It writes through [refreshLabels]
+     * so there is one formatter, and offline wins over everything else.
+     */
     private fun tickStatus() {
-        status.postDelayed({
+        panel.postDelayed({
             if (!destroyed) {
                 val err = feed.lastError
-                status.text = if (err != null) "OFFLINE" else {
-                    val m = VcamContract.mode(this)
-                    val idx = VcamContract.index(this)
-                    val n = VcamState.countFor(this, m).coerceAtLeast(1)
-                    "${label(m)} ${idx + 1}/$n"
+                if (err != null) {
+                    if (::status.isInitialized) status.text = "OFFLINE"
+                } else {
+                    refreshLabels()
                 }
                 tickStatus()
             }
@@ -134,6 +144,7 @@ class VcamService : Service() {
         else -> "VID"
     }
 
+    /** Creates the overlay window once and fills it. */
     private fun addPanel() {
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -146,29 +157,7 @@ class VcamService : Service() {
             }
         }
 
-        val handle = TextView(this).apply {
-            text = "\u22EE\u22EE"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(dp(6), 0, dp(8), 0)
-        }
-        status = TextView(this).apply {
-            text = "VID"
-            textSize = 11f
-            setTextColor(Color.parseColor("#CCFFFFFF"))
-            setPadding(dp(4), 0, dp(8), 0)
-        }
-
-        panel.addView(handle)
-        panel.addView(status)
-        panel.addView(mkBtn("\u25C0") { VcamState.shiftFile(this, -1) })
-        panel.addView(mkBtn("\u25B6") { VcamState.shiftFile(this, +1) })
-        panel.addView(mkBtn("MODE") { VcamState.cycleMode(this) })
-        panel.addView(mkBtn("\u2194") { VcamState.toggleMirror(this) })
-        panel.addView(mkBtn("\u27F3") { VcamState.rotate(this) })
-        panel.addView(mkBtn("\u2715") { collapsed = !collapsed; updateCollapsed() })
-
-        val lp = WindowManager.LayoutParams(
+        lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -180,28 +169,105 @@ class VcamService : Service() {
             x = dp(12); y = dp(120)
         }
 
-        var downX = 0f; var downY = 0f
-        var startX = 0; var startY = 0
-        handle.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY
-                    startX = lp.x; startY = lp.y
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    lp.x = startX + (e.rawX - downX).toInt()
-                    lp.y = startY + (e.rawY - downY).toInt()
-                    runCatching { wm.updateViewLayout(panel, lp) }
-                    true
-                }
-                else -> false
-            }
-        }
-
         if (android.provider.Settings.canDrawOverlays(this)) {
             runCatching { wm.addView(panel, lp) }
+            buildPanel()
         }
+    }
+
+    /**
+     * Rebuilds the panel contents.
+     *
+     * The handle and the collapse arrow are always present and never hidden, so
+     * there is no state in which the panel cannot be reopened. Only the middle
+     * buttons disappear when collapsed.
+     */
+    private fun buildPanel() {
+        panel.removeAllViews()
+
+        val handle = TextView(this).apply {
+            text = "\u22EE\u22EE"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(6), 0, dp(8), 0)
+        }
+        handle.setOnTouchListener(dragListener)
+        panel.addView(handle)
+
+        panel.addView(mkBtn(if (collapsed) "\u25B8" else "\u25C2") {
+            collapsed = !collapsed
+            buildPanel()
+        })
+
+        status = TextView(this).apply {
+            text = "VID"
+            setTextSize(11f)
+            setTextColor(Color.parseColor("#CCFFFFFF"))
+            setPadding(dp(4), 0, dp(8), 0)
+        }
+        panel.addView(status)
+
+        if (collapsed) { refreshLabels(); return }
+
+        panel.addView(mkBtn("\u25C0") { VcamState.shiftFile(this, -1); refreshLabels() })
+        panel.addView(mkBtn("\u25B6") { VcamState.shiftFile(this, +1); refreshLabels() })
+        panel.addView(mkBtn("MODE") { VcamState.cycleMode(this); refreshLabels() })
+        panel.addView(mkBtn("\u2194") { VcamState.toggleMirror(this); refreshLabels() })
+        panel.addView(mkBtn("\u23F8") {
+            VcamContract.setPaused(this, !VcamContract.paused(this))
+            refreshLabels()
+        })
+        panel.addView(mkBtn("RATIO") {
+            val cur = VcamContract.scale(this)
+            val next = VcamContract.SCALES[
+                (VcamContract.SCALES.indexOf(cur) + 1) % VcamContract.SCALES.size
+            ]
+            VcamContract.setScale(this, next)
+            refreshLabels()
+        })
+        panel.addView(mkBtn("\u2212") {
+            VcamContract.setZoom(this, VcamContract.zoom(this) - 25)
+            refreshLabels()
+        })
+        panel.addView(mkBtn("+") {
+            VcamContract.setZoom(this, VcamContract.zoom(this) + 25)
+            refreshLabels()
+        })
+        panel.addView(mkBtn("\u27F3") { VcamState.rotate(this); refreshLabels() })
+        panel.addView(mkBtn("\u2715") { stopSelf() })
+    }
+
+    /** Drag the panel anywhere on screen by its handle. */
+    private val dragListener = View.OnTouchListener { _, e ->
+        when (e.action) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX; downY = e.rawY
+                startX = lp.x; startY = lp.y
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                lp.x = startX + (e.rawX - downX).toInt()
+                lp.y = startY + (e.rawY - downY).toInt()
+                runCatching { wm.updateViewLayout(panel, lp) }
+                true
+            }
+            else -> false
+        }
+    }
+
+    /** One place that writes every label, so the panel never shows stale state. */
+    private fun refreshLabels() {
+        if (!::status.isInitialized) return
+        val m = VcamContract.mode(this)
+        val idx = VcamContract.index(this)
+        val n = VcamState.countFor(this, m).coerceAtLeast(1)
+        val pause = if (VcamContract.paused(this)) " \u23F8" else ""
+        status.text = "${label(m)} ${idx + 1}/$n" +
+            "  ${VcamContract.zoom(this)}%" +
+            "  ${VcamContract.scale(this).uppercase()}" +
+            (if (VcamContract.mirror(this)) "  \u2194" else "") +
+            (if (VcamContract.rotation(this) != 0) "  ${VcamContract.rotation(this)}\u00B0" else "") +
+            pause
     }
 
     private fun mkBtn(label: String, onClick: () -> Unit): Button =
@@ -212,12 +278,6 @@ class VcamService : Service() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
             setOnClickListener { onClick() }
         }
-
-    private fun updateCollapsed() {
-        for (i in 1 until panel.childCount) {
-            panel.getChildAt(i).visibility = if (collapsed) View.GONE else View.VISIBLE
-        }
-    }
 
     override fun onDestroy() {
         super.onDestroy()

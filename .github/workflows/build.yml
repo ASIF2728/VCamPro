@@ -44,28 +44,29 @@ jobs:
       - name: Build APKs
         run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Collect APKs
+      # Everything is collected BEFORE it is uploaded, so the module zip is not
+      # left out of the artifact or the release.
+      - name: Collect APKs and Magisk module
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/*.apk out/VCamPro-debug.apk || true
           cp app/build/outputs/apk/release/*.apk out/VCamPro-release.apk
+          if [ -d magisk ]; then
+            (cd magisk && zip -r ../out/VCamPro-magisk.zip . -x '*.ko') || true
+          fi
           ls -lh out
 
-      - name: Upload APKs
+      - name: Upload build output
         uses: actions/upload-artifact@v4
         with:
           name: VCamPro-apk
-          path: out/*.apk
-
-      - name: Pack Magisk module
-        run: |
-          cd magisk
-          zip -r ../out/VCamPro-magisk.zip . -x '*.ko'
-        continue-on-error: true
+          path: out/*
+          if-no-files-found: error
 
       - name: Create release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.apk
+          files: out/*
           generate_release_notes: true
+          fail_on_unmatched_files: false

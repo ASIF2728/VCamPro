@@ -75,12 +75,20 @@ typedef struct {
     uint8_t *out;
     int rotW, rotH;
     float ox, oy;
-    float scale;
+    float ax, ay;   /* destination pixels per source pixel, per axis */
+    float scale;    /* uniform scale, kept for callers that still want it */
     int rot, mirror;
 } Geom;
 
+/*
+ * scaleMode: 0 = fit (letterbox, whole frame visible)
+ *            1 = fill (cover, crop the overflow)
+ *            2 = stretch (ignore aspect ratio)
+ * zoom: percent, 100 = no zoom. panX/panY: -100..100 across the slack.
+ */
 static void geom_init(Geom *g, int srcW, int srcH, int dstW, int dstH,
-                      int rot, int mirror) {
+                      int rot, int mirror, int zoom, int panX, int panY,
+                      int scaleMode) {
     g->dstW = dstW; g->dstH = dstH;
     g->rot = ((rot % 360) + 360) % 360;
     g->mirror = mirror != 0;
@@ -89,16 +97,34 @@ static void geom_init(Geom *g, int srcW, int srcH, int dstW, int dstH,
 
     float sx = (float) dstW / (float) g->rotW;
     float sy = (float) dstH / (float) g->rotH;
-    g->scale = sx < sy ? sx : sy;
-    g->ox = ((float) dstW - (float) g->rotW * g->scale) * 0.5f;
-    g->oy = ((float) dstH - (float) g->rotH * g->scale) * 0.5f;
+
+    if (scaleMode == 2) {
+        // Stretch: independent axes. No slack, so no letterbox and no pan.
+        g->ax = sx; g->ay = sy;
+        g->ox = 0.f; g->oy = 0.f;
+        g->scale = sx;
+        return;
+    }
+
+    float s = (scaleMode == 1) ? (sx > sy ? sx : sy) : (sx < sy ? sx : sy);
+    if (zoom > 0) s *= (float) zoom / 100.f;
+
+    g->ax = s; g->ay = s;
+    g->scale = s;
+
+    // Slack in destination pixels. Negative when filling; pan still applies so a
+    // user can choose which part gets cropped.
+    float slackX = (float) dstW - (float) g->rotW * s;
+    float slackY = (float) dstH - (float) g->rotH * s;
+    g->ox = slackX * 0.5f + slackX * 0.5f * ((float) panX / 100.f);
+    g->oy = slackY * 0.5f + slackY * 0.5f * ((float) panY / 100.f);
 }
 
 /* Destination pixel -> source coords. 0 means "inside the letterbox bar". */
 static int geom_map(const Geom *g, int dx, int dy, int srcW, int srcH,
                     float *sx, float *sy) {
-    float rx = ((float) dx + 0.5f - g->ox) / g->scale;
-    float ry = ((float) dy + 0.5f - g->oy) / g->scale;
+    float rx = ((float) dx + 0.5f - g->ox) / g->ax;
+    float ry = ((float) dy + 0.5f - g->oy) / g->ay;
     if (rx < 0.f || ry < 0.f || rx >= g->rotW || ry >= g->rotH) return 0;
     if (g->mirror) rx = (float) g->rotW - 1.f - rx;
 
@@ -169,6 +195,8 @@ Java_com_vcampro_feed_Yuv_nativePushI420(JNIEnv *env, jclass cls,
                                          jint srcW, jint srcH,
                                          jint dstW, jint dstH,
                                          jint rot, jboolean mirror,
+                                         jint zoom, jint panX, jint panY,
+                                         jint scaleMode,
                                          jobject dstBuf, jint dstCap) {
     uint8_t *src = (uint8_t *) (*env)->GetDirectBufferAddress(env, srcBuf);
     uint8_t *dst = (uint8_t *) (*env)->GetDirectBufferAddress(env, dstBuf);
@@ -177,11 +205,13 @@ Java_com_vcampro_feed_Yuv_nativePushI420(JNIEnv *env, jclass cls,
     if (srcCap < srcW * srcH * 3 / 2) return -2;
     if (dstCap < dstW * dstH * 3 / 2) return -3;
 
-    Geom g; geom_init(&g, srcW, srcH, dstW, dstH, rot, mirror);
+    Geom g;
+    geom_init(&g, srcW, srcH, dstW, dstH, rot, mirror, zoom, panX, panY, scaleMode);
 
-    // Fast path: same size, no rotate, no mirror — one memcpy instead of a full
-    // bilinear resample at 30 fps.
-    if (!g.mirror && g.rot == 0 && srcW == dstW && srcH == dstH) {
+    // Fast path: same size, no rotate, no mirror, no zoom, no pan — one memcpy
+    // instead of a full bilinear resample at 30 fps.
+    if (!g.mirror && g.rot == 0 && srcW == dstW && srcH == dstH &&
+        zoom <= 100 && panX == 0 && panY == 0 && scaleMode != 2) {
         size_t ySize = (size_t) srcW * srcH;
         memcpy(dst, src, ySize + ySize / 2);
         return 0;
@@ -225,7 +255,8 @@ Java_com_vcampro_feed_Yuv_nativePushRgba(JNIEnv *env, jclass cls,
     if (srcCap < (jint) ((size_t) rowStride * (size_t) srcH)) return -5;
     if (dstCap < dstW * dstH * 3 / 2) return -3;
 
-    Geom g; geom_init(&g, srcW, srcH, dstW, dstH, rot, mirror);
+    Geom g;
+    geom_init(&g, srcW, srcH, dstW, dstH, rot, mirror, 100, 0, 0, 0);
 
     for (int dy = 0; dy < dstH; dy++) {
         for (int dx = 0; dx < dstW; dx++) {

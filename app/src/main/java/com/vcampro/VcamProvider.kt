@@ -28,7 +28,12 @@ class VcamProvider : ContentProvider() {
                 VcamContract.index(ctx),
                 VcamContract.enabled(ctx),
                 VcamContract.mirror(ctx),
-                VcamContract.rotation(ctx)
+                VcamContract.rotation(ctx),
+                VcamContract.zoom(ctx),
+                VcamContract.panX(ctx),
+                VcamContract.panY(ctx),
+                VcamContract.scale(ctx),
+                VcamContract.paused(ctx)
             ))
         }
     }
@@ -42,6 +47,9 @@ class VcamProvider : ContentProvider() {
     ): Int = 0
 
     private companion object {
-        val COLUMNS = arrayOf("mode", "index", "enabled", "mirror", "rotation")
+        val COLUMNS = arrayOf(
+            "mode", "index", "enabled", "mirror", "rotation",
+            "zoom", "panx", "pany", "scale", "paused"
+        )
     }
 }

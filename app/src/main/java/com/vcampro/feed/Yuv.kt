@@ -47,10 +47,12 @@ object Yuv {
     fun pushI420(
         src: ByteBuffer, srcW: Int, srcH: Int,
         dst: ByteBuffer, dstW: Int, dstH: Int,
-        rotation: Int, mirror: Boolean
+        rotation: Int, mirror: Boolean,
+        zoom: Int = 100, panX: Int = 0, panY: Int = 0, scaleMode: Int = 0
     ): Boolean = nativePushI420(
         src, src.capacity(), srcW, srcH, dstW, dstH,
-        rotation, mirror, dst, dst.capacity()
+        rotation, mirror, zoom, panX, panY, scaleMode,
+        dst, dst.capacity()
     ) == 0
 
     fun pushRgba(
@@ -73,6 +75,7 @@ object Yuv {
     private external fun nativePushI420(
         src: ByteBuffer, srcCap: Int, srcW: Int, srcH: Int,
         dstW: Int, dstH: Int, rot: Int, mirror: Boolean,
+        zoom: Int, panX: Int, panY: Int, scaleMode: Int,
         dst: ByteBuffer, dstCap: Int
     ): Int
 

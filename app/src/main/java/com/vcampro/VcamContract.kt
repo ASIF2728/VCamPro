@@ -21,6 +21,23 @@ object VcamContract {
     const val K_ENABLED = "enabled"
     const val K_MIRROR = "mirror"
     const val K_ROTATION = "rotation"
+    const val K_ZOOM = "zoom"          // percent, 100 = source fits the frame
+    const val K_PANX = "panx"          // -100..100, percent of the slack
+    const val K_PANY = "pany"
+    const val K_SCALE = "scale"        // fit | stretch | fill
+    const val K_PAUSED = "paused"
+
+    const val SCALE_FIT = "fit"
+    const val SCALE_STRETCH = "stretch"
+    const val SCALE_FILL = "fill"
+    val SCALES = listOf(SCALE_FIT, SCALE_FILL, SCALE_STRETCH)
+
+    /** Scale mode as the native layer wants it: 0 fit, 1 fill, 2 stretch. */
+    fun scaleCode(c: Context): Int = when (scale(c)) {
+        SCALE_FILL -> 1
+        SCALE_STRETCH -> 2
+        else -> 0
+    }
 
     fun prefs(c: Context): SharedPreferences =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -43,4 +60,34 @@ object VcamContract {
     fun mirror(c: Context): Boolean = prefs(c).getBoolean(K_MIRROR, false)
 
     fun rotation(c: Context): Int = prefs(c).getInt(K_ROTATION, 0)
+
+    /** 100-400 percent. Below 100 would show bars for no reason. */
+    fun zoom(c: Context): Int = prefs(c).getInt(K_ZOOM, 100).coerceIn(100, 400)
+
+    fun panX(c: Context): Int = prefs(c).getInt(K_PANX, 0).coerceIn(-100, 100)
+    fun panY(c: Context): Int = prefs(c).getInt(K_PANY, 0).coerceIn(-100, 100)
+
+    fun scale(c: Context): String =
+        prefs(c).getString(K_SCALE, SCALE_FILL)?.takeIf { it in SCALES } ?: SCALE_FILL
+
+    fun paused(c: Context): Boolean = prefs(c).getBoolean(K_PAUSED, false)
+
+    fun setPaused(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean(K_PAUSED, on).apply()
+    }
+
+    fun setZoom(c: Context, v: Int) {
+        prefs(c).edit().putInt(K_ZOOM, v.coerceIn(100, 400)).apply()
+    }
+
+    fun setPan(c: Context, x: Int, y: Int) {
+        prefs(c).edit()
+            .putInt(K_PANX, x.coerceIn(-100, 100))
+            .putInt(K_PANY, y.coerceIn(-100, 100))
+            .apply()
+    }
+
+    fun setScale(c: Context, v: String) {
+        prefs(c).edit().putString(K_SCALE, if (v in SCALES) v else SCALE_FILL).apply()
+    }
 }
