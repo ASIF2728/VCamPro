@@ -23,9 +23,9 @@ import com.vcampro.feed.FeedEngine
 /**
  * Foreground service owning the feed and the floating control panel.
  *
- * The panel is the control surface: arrows change the file, MODE cycles
- * video/image/screen, and mirror / rotate / collapse are one tap away from any
- * app, which is the point of a virtual camera.
+ * There is no camera device here. The frames leave over an abstract socket and the
+ * LSPosed hook draws them into each scoped app, so "starting" this service is all
+ * that is needed for every chosen app to see the feed.
  */
 class VcamService : Service() {
 
@@ -34,7 +34,8 @@ class VcamService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
-        @Volatile var engine: FeedEngine? = null
+        @Volatile
+        var engine: FeedEngine? = null
             private set
     }
 
@@ -46,7 +47,6 @@ class VcamService : Service() {
     @Volatile private var destroyed = false
     private val feed by lazy { FeedEngine(this) }
 
-    // Drag origin, kept across the rebuild/pointer events.
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -69,8 +69,7 @@ class VcamService : Service() {
                 val code = it.getIntExtra(EXTRA_RESULT_CODE, 0)
                 if (data != null) {
                     // Android 14+ refuses getMediaProjection() unless a foreground
-                    // service already declares the mediaProjection type, so the
-                    // type is upgraded before the engine ever touches it.
+                    // service already declares the mediaProjection type.
                     projectionReady = true
                     startForegroundCompat()
                     feed.setScreenConsent(code, data)
@@ -99,7 +98,9 @@ class VcamService : Service() {
     private fun startForegroundCompat() {
         if (Build.VERSION.SDK_INT >= 34) {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            if (projectionReady) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (projectionReady) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            }
             startForeground(1, buildNotification(), type)
         } else {
             startForeground(1, buildNotification())
@@ -107,32 +108,26 @@ class VcamService : Service() {
     }
 
     private fun createChannel() {
-        val ch = NotificationChannel("vcam", "Virtual Camera", NotificationManager.IMPORTANCE_LOW)
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
+        val ch = NotificationChannel(
+            "vcam", "Virtual Camera", NotificationManager.IMPORTANCE_LOW)
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+            .createNotificationChannel(ch)
     }
 
     private fun buildNotification(): Notification =
         Notification.Builder(this, "vcam")
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Virtual camera running")
+            .setContentText(getString(R.string.broadcasting))
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    /**
-     * Keeps the label in sync with the engine. It writes through [refreshLabels]
-     * so there is one formatter, and offline wins over everything else.
-     */
     private fun tickStatus() {
+        if (destroyed) return
         panel.postDelayed({
             if (!destroyed) {
-                val err = feed.lastError
-                if (err != null) {
-                    if (::status.isInitialized) status.text = "OFFLINE"
-                } else {
-                    refreshLabels()
-                }
+                refreshLabels()
                 tickStatus()
             }
         }, 500)
@@ -144,7 +139,7 @@ class VcamService : Service() {
         else -> "VID"
     }
 
-    /** Creates the overlay window once and fills it. */
+    /** Creates the overlay window once, then fills it. */
     private fun addPanel() {
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -219,10 +214,8 @@ class VcamService : Service() {
         })
         panel.addView(mkBtn("RATIO") {
             val cur = VcamContract.scale(this)
-            val next = VcamContract.SCALES[
-                (VcamContract.SCALES.indexOf(cur) + 1) % VcamContract.SCALES.size
-            ]
-            VcamContract.setScale(this, next)
+            VcamContract.setScale(this, VcamContract.SCALES[
+                (VcamContract.SCALES.indexOf(cur) + 1) % VcamContract.SCALES.size])
             refreshLabels()
         })
         panel.addView(mkBtn("\u2212") {
@@ -261,13 +254,21 @@ class VcamService : Service() {
         val m = VcamContract.mode(this)
         val idx = VcamContract.index(this)
         val n = VcamState.countFor(this, m).coerceAtLeast(1)
-        val pause = if (VcamContract.paused(this)) " \u23F8" else ""
-        status.text = "${label(m)} ${idx + 1}/$n" +
-            "  ${VcamContract.zoom(this)}%" +
-            "  ${VcamContract.scale(this).uppercase()}" +
-            (if (VcamContract.mirror(this)) "  \u2194" else "") +
-            (if (VcamContract.rotation(this) != 0) "  ${VcamContract.rotation(this)}\u00B0" else "") +
-            pause
+        val viewers = feed.clients
+        status.text = buildString {
+            append("${label(m)} ${idx + 1}/$n")
+            append("  ${VcamContract.zoom(this@VcamService)}%")
+            append("  ${VcamContract.scale(this@VcamService).uppercase()}")
+            if (VcamContract.mirror(this@VcamService)) append("  \u2194")
+            val r = VcamContract.rotation(this@VcamService)
+            if (r != 0) append("  ${r}\u00B0")
+            if (VcamContract.paused(this@VcamService)) append("  \u23F8")
+            // The viewer count is the honest signal that a hook actually connected.
+            if (viewers > 0) append("  \u25CF $viewers")
+        }
+        if (viewers == 0 && feed.lastError != null) {
+            status.text = "OFFLINE"
+        }
     }
 
     private fun mkBtn(label: String, onClick: () -> Unit): Button =

@@ -1,6 +1,0 @@
-id=vcampro_v4l2
-name=VCam Pro virtual camera
-version=1.0
-versionCode=1
-author=VCamPro
-description=Creates a v4l2loopback device (/dev/video42) that Android exposes as a camera to every app. Chipset-independent: only the kernel module matters.

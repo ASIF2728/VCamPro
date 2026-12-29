@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Apps pre-ticked in LSPosed's scope picker. Users add or remove any app
+        there; this list only saves them from hunting for the common ones.
+    -->
+    <string-array name="xposed_scope">
+        <item>com.whatsapp</item>
+        <item>com.instagram.android</item>
+        <item>com.zhiliaoapp.musically</item>
+        <item>com.snapchat.android</item>
+        <item>com.facebook.katana</item>
+        <item>org.telegram.messenger</item>
+    </string-array>
+</resources>

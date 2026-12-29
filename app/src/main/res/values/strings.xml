@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VCam Pro</string>
+    <string name="module_active">Module active</string>
+    <string name="module_inactive">Module not loaded — enable it in LSPosed, pick the apps, then reboot</string>
+    <string name="broadcasting">Broadcasting to camera apps</string>
+    <string name="idle">Idle</string>
+    <string name="start">Start virtual camera</string>
+    <string name="stop">Stop</string>
+    <string name="add_video">Add video (+)</string>
+    <string name="add_image">Add image</string>
+    <string name="screen_mode">Screen capture</string>
+    <string name="framing">Framing</string>
+    <string name="playlist">Playlist</string>
+    <string name="preview">Preview</string>
+    <string name="viewers">viewers</string>
+    <string name="close">Close</string>
 </resources>

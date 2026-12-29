@@ -20,6 +20,18 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.VCam">
 
+        <!--
+            One APK is both things: a normal controller app, and the LSPosed
+            module that LSPosed loads into the apps the user scopes to it. The
+            xposed_* metadata below is what makes LSPosed see it as a module.
+        -->
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="Virtual camera: plays a video, image or screen capture into the apps you choose. Scope this module to those apps and they see the feed instead of the physical camera." />
+        <meta-data android:name="xposedminversion" android:value="93" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -39,7 +51,7 @@
                 android:value="virtual camera frame feed" />
         </service>
 
-        <!-- Read-only state bridge; exposes only mode/index, never file data. -->
+        <!-- Read-only state bridge the hooked apps may query. -->
         <provider
             android:name=".VcamProvider"
             android:authorities="com.vcampro.settings"

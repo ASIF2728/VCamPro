@@ -22,19 +22,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub's runner image already ships the Android SDK; re-installing it is
-      # what failed before, so use the preinstalled one.
-      - name: Verify Android SDK
-        run: |
-          echo "SDK: ${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platforms" || true
-
-      - name: Install NDK and CMake
+      # The runner image already ships the Android SDK. Re-installing it with an
+      # action is what failed before, so the preinstalled copy is used directly.
+      # No NDK is needed any more: there is no native code.
+      - name: Check Android SDK
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
+          echo "SDK: $SDK"
+          ls "$SDK/platforms" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -44,16 +39,11 @@ jobs:
       - name: Build APKs
         run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
 
-      # Everything is collected BEFORE it is uploaded, so the module zip is not
-      # left out of the artifact or the release.
-      - name: Collect APKs and Magisk module
+      - name: Collect APKs
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/*.apk out/VCamPro-debug.apk || true
           cp app/build/outputs/apk/release/*.apk out/VCamPro-release.apk
-          if [ -d magisk ]; then
-            (cd magisk && zip -r ../out/VCamPro-magisk.zip . -x '*.ko') || true
-          fi
           ls -lh out
 
       - name: Upload build output
